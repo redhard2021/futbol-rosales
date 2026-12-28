@@ -36,6 +36,12 @@ jobs:
           fetch-depth: 0
       - name: Promover la versión aprobada a la rama de producción de Vercel
         run: git push origin HEAD:refs/heads/main
+      - name: Solicitar la compilación de main en Vercel
+        env:
+          DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          test -n "$DEPLOY_HOOK"
+          curl --fail --silent --show-error --max-time 30 --request POST "$DEPLOY_HOOK" --output /dev/null
       - name: Verificar la versión pública
         run: |
           for n in {1..45}; do
@@ -44,3 +50,4 @@ jobs:
             sleep 5
           done
           exit 1
+
