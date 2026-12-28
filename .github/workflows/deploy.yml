@@ -1,0 +1,46 @@
+name: Validar y publicar
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rosales-production
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Promover la versión aprobada a la rama de producción de Vercel
+        run: git push origin HEAD:refs/heads/main
+      - name: Verificar la versión pública
+        run: |
+          for n in {1..45}; do
+            deployed=$(curl -fsS --max-time 10 "https://futbol-rosales.vercel.app/version.txt?run=$GITHUB_RUN_ID-$n" || true)
+            if [ "$deployed" = "$GITHUB_SHA" ]; then exit 0; fi
+            sleep 5
+          done
+          exit 1

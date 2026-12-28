@@ -1,0 +1,10 @@
+capturas
+test-results
+dist
+node_modules
+
+.env*
+.private*/
+.git
+.github
+.vercel
