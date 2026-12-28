@@ -12,10 +12,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -31,7 +31,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - name: Promover la versión aprobada a la rama de producción de Vercel
@@ -40,6 +40,12 @@ jobs:
         env:
           DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
         run: |
+          # Si la integración Git ya publicó esta revisión, no duplicar el deploy.
+          for n in {1..12}; do
+            deployed=$(curl -fsS --max-time 8 "https://futbol-rosales.vercel.app/version.txt?git=$GITHUB_RUN_ID-$n" || true)
+            if [ "$deployed" = "$GITHUB_SHA" ]; then exit 0; fi
+            sleep 5
+          done
           test -n "$DEPLOY_HOOK"
           curl --fail --silent --show-error --max-time 30 --request POST "$DEPLOY_HOOK" --output /dev/null
       - name: Verificar la versión pública
@@ -50,4 +56,3 @@ jobs:
             sleep 5
           done
           exit 1
-

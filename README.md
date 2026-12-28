@@ -23,9 +23,10 @@ Con Node 24 ejecutá npm ci y npm run dev. Sin variables de Supabase se utiliza 
 
 ## Publicar
 
-Trabajá en develop. Al subir cambios, GitHub Actions ejecuta pruebas, compila y verifica la interfaz en Chromium. Si todo pasa, avanza main al mismo commit sin forzar el historial. El workflow solicita la publicación de main mediante un Deploy Hook de Vercel guardado como secreto VERCEL_DEPLOY_HOOK. Vercel compila el proyecto con la configuración de Supabase de producción. El workflow comprueba que version.txt corresponda al commit. Evitá hacer push directo a main porque saltea las pruebas. Los cambios de esquema se aplican por separado.
+Trabajá en develop. Al subir cambios, GitHub Actions ejecuta pruebas, compila y verifica la interfaz en Chromium. Si todo pasa, avanza main al mismo commit sin forzar el historial. La integración Git publica main automáticamente. Si al minuto todavía no aparece la versión esperada, el workflow usa un Deploy Hook de respaldo guardado como secreto VERCEL_DEPLOY_HOOK. Vercel compila el proyecto con la configuración de Supabase de producción. El workflow comprueba que version.txt corresponda al commit. Evitá hacer push directo a main porque saltea las pruebas. Los cambios de esquema se aplican por separado.
 
 ## Sorteo
 
 Se evalúan las 126 divisiones únicas de diez jugadores en dos equipos de cinco. Se elige al azar entre las que están a dos puntos o menos de la diferencia mínima, evitando repetir el último reparto si hay alternativas. Los resultados conservan los nombres y puntajes de ese partido. Las estadísticas cuentan victorias por color.
+
 
