@@ -6,7 +6,18 @@ const files = readdirSync("dist", { recursive: true, withFileTypes: true })
 const hash = createHash("sha256");
 for (const path of files) hash.update(path).update(readFileSync("dist" + path));
 const source = readFileSync("worker.js", "utf8");
-const version = "rosales-" + hash.update(source).digest("hex").slice(0, 16);
+const version =
+  "rosales-app-" +
+  hash
+    .update(source)
+    .update(process.env.VERCEL_GIT_COMMIT_SHA || "local")
+    .digest("hex")
+    .slice(0, 16);
+const html = readFileSync("dist/index.html", "utf8");
+writeFileSync(
+  "dist/index.html",
+  html.replace("<html ", '<html data-build="' + version + '" '),
+);
 writeFileSync(
   "dist/sw.js",
   "const version=" +

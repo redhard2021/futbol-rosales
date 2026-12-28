@@ -30,3 +30,9 @@ Trabajá en develop. Al subir cambios, GitHub Actions ejecuta pruebas, compila y
 Se evalúan las 126 divisiones únicas de diez jugadores en dos equipos de cinco. Se elige al azar entre las que están a dos puntos o menos de la diferencia mínima, evitando repetir el último reparto si hay alternativas. Los resultados conservan los nombres y puntajes de ese partido. Las estadísticas cuentan victorias por color.
 
 
+
+## Actualizaciones de la PWA
+
+Con conexión, la app comprueba la versión al abrirse, volver al primer plano, recuperar la red y cada minuto mientras está visible. Se descarga la nueva versión antes de activar el cambio. El documento se recarga cuando no hay un diálogo, búsqueda, marcador pendiente, guardado ni error de almacenamiento. Se conservan localStorage, la sesión y los datos de Supabase. Si la descarga falla sigue disponible la versión instalada.
+
+Para pasar de una edición antigua que aún no incluía este mecanismo, abrí la app instalada con internet, esperá unos segundos y cerrala por completo antes de volver a abrirla. No borres datos ni desinstales la app.

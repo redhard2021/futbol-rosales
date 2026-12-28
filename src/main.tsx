@@ -33,6 +33,7 @@ import {
   type Match,
 } from "./model";
 import "./style.css";
+import { watchUpdates } from "./updates";
 import { shared, useClub } from "./cloud";
 
 const tabs = [
@@ -256,7 +257,17 @@ function App() {
     edit &&
     players.some((p) => p.id !== edit.id && norm(p.name) === norm(edit.name));
   return (
-    <div className="shell">
+    <div
+      className="shell"
+      data-update-blocked={
+        busy ||
+        !!problem ||
+        warning ||
+        !!edit ||
+        goals.some(Boolean) ||
+        !!search
+      }
+    >
       <header>
         <h1>Fútbol Rosales</h1>
       </header>
@@ -603,4 +614,4 @@ createRoot(document.getElementById("root")!).render(
   </React.StrictMode>,
 );
 if (import.meta.env.PROD && "serviceWorker" in navigator)
-  navigator.serviceWorker.register("/sw.js").catch(console.error);
+  watchUpdates().catch(console.error);
