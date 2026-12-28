@@ -29,18 +29,20 @@ test("Administración, sorteo, historial y recarga offline", async ({
   const lineup = await page.locator(".lineup").allTextContents();
   await page.reload();
   await expect(page.locator(".lineup")).toHaveText(lineup);
+  await click("Resultado");
   await page.locator(".score input").first().fill("0");
   await page.locator(".score input").last().fill("3");
   await click("Guardar partido");
   await expect(page.locator(".stats b")).toHaveText(["1", "0", "1", "0"]);
   await click("Jugadores");
+  await page.getByPlaceholder("Buscar jugador...").fill("José");
   await click("Editar José");
   page.once("dialog", (d) => d.accept());
   await click("Eliminar jugador");
   await context.setOffline(true);
   await page.reload();
   await click("Historial");
-  await page.locator("summary").click();
+  await page.locator(".match").click();
   await expect(page.locator(".lineup")).toHaveText(lineup);
   await expect(page.getByText("José")).toBeVisible();
   await page.waitForTimeout(300);
@@ -56,13 +58,22 @@ test("Manifest, íconos y pantallas angostas", async ({ page }) => {
     expect(
       (await page.request.get(icon.src)).headers()["content-type"],
     ).toContain("png");
-  for (const width of [320, 375, 430, 1280]) {
-    await page.setViewportSize({ width, height: 800 });
+  for (const [width, height] of [
+    [320, 568],
+    [375, 667],
+    [390, 844],
+    [430, 932],
+    [1280, 800],
+  ]) {
+    await page.setViewportSize({ width, height });
     for (const name of ["Sorteo", "Jugadores", "Historial"]) {
       await page.getByRole("button", { name, exact: true }).click();
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(width);
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollHeight))
+        .toBe(height);
     }
   }
 });

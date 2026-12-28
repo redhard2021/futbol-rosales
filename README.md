@@ -6,7 +6,9 @@ PWA para organizar partidos de fútbol 5 con React, TypeScript, Vite, Lucide y S
 
 ## Acceso y sincronización
 
-Cualquier visitante puede consultar nombres, puntajes, convocatoria, equipos, marcadores y estadísticas. Usá apodos si preferís evitar nombres reales. En Administrar ingresá con el correo y la contraseña de una cuenta autorizada. Cerrá sesión en equipos compartidos.
+Cualquier visitante puede consultar nombres, convocatoria, equipos, marcadores y estadísticas. Usá apodos si preferís evitar nombres reales. En Administrar ingresá con el usuario o correo y la contraseña de una cuenta autorizada. Cerrá sesión en equipos compartidos.
+
+Los invitados pueden elegir diez jugadores existentes y sortear con conexión. PostgreSQL calcula el equilibrio sin entregar puntajes. La selección personal se pierde al recargar, cambiar de rol o recibir una nueva revisión. Restablecer vuelve a los equipos oficiales. Solo los administradores ven puntajes y registran partidos desde Resultado.
 
 La base guarda una instantánea del grupo con revisión incremental. PostgreSQL aplica permisos de lectura y escritura con RLS. Cada actualización requiere la revisión leída. Si otro dispositivo se adelantó, revisá los datos y repetí el cambio. Realtime propaga los cambios y la app vuelve a consultar al recuperar conexión. Sin conexión se puede consultar la última copia disponible.
 
@@ -16,7 +18,7 @@ En la primera versión de la base, antes de editar, el administrador puede impor
 
 Con Node 24 ejecutá npm ci y npm run dev. Sin variables de Supabase se utiliza un modo local de demostración. Para probar una instancia independiente:
 
-1. Ejecutá supabase/schema.sql una vez en una base nueva. Inicializá la fila con id 1 y payload igual al estado devuelto por read(() => null).state de src/model.ts.
+1. En una base nueva ejecutá supabase/schema.sql y después supabase/guests.sql antes de cargar datos. Inicializá la fila con id 1 y payload igual al estado devuelto por read(() => null).state de src/model.ts.
 2. Creá un usuario en Supabase Auth. Asigná rosales con valor admin en app_metadata mediante la API de administración desde un entorno de confianza. El perfil editable por el usuario no concede permisos.
 3. Configurá VITE_PUBLIC_SUPABASE_URL y VITE_PUBLIC_SUPABASE_PUBLISHABLE_KEY en .env.local. Usá exclusivamente la clave publicable. Las claves privadas permanecen fuera de Git, del navegador y de GitHub Actions.
 4. Ejecutá npm test, npm run build y npm run preview. Para los tests de interfaz usá el modo local sin variables, instalá Chromium con npx playwright install chromium y ejecutá npm run e2e.
@@ -36,3 +38,4 @@ Se evalúan las 126 divisiones únicas de diez jugadores en dos equipos de cinco
 Con conexión, la app comprueba la versión al abrirse, volver al primer plano, recuperar la red y cada minuto mientras está visible. Se descarga la nueva versión antes de activar el cambio. El documento se recarga cuando no hay un diálogo, búsqueda, marcador pendiente, guardado ni error de almacenamiento. Se conservan localStorage, la sesión y los datos de Supabase. Si la descarga falla sigue disponible la versión instalada.
 
 Para pasar de una edición antigua que aún no incluía este mecanismo, abrí la app instalada con internet, esperá unos segundos y cerrala por completo antes de volver a abrirla. No borres datos ni desinstales la app.
+

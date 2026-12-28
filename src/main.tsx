@@ -7,7 +7,6 @@ import {
   Trash2,
   Share2,
   Save,
-  RotateCcw,
   CalendarDays,
   Scale,
   User,
@@ -34,7 +33,7 @@ import {
 } from "./model";
 import "./style.css";
 import { watchUpdates } from "./updates";
-import { shared, useClub } from "./cloud";
+import { guestDraw, shared, useClub } from "./cloud";
 
 const tabs = [
   ["Sorteo", Shuffle],
@@ -63,7 +62,7 @@ function dateText(date: string) {
     .replace(/ de /g, " ");
   return text[0].toUpperCase() + text.slice(1);
 }
-function TeamCards({ teams }: { teams: Teams }) {
+function TeamCards({ teams, show }: { teams: Teams; show: boolean }) {
   return (
     <>
       {teams.map((team, i) => (
@@ -71,17 +70,20 @@ function TeamCards({ teams }: { teams: Teams }) {
           <div className="row">
             <Shirt size={31} fill="currentColor" />
             <h2>Equipo {i ? "B" : "A"}</h2>
-            <b className="pill">{total(team)} pts</b>
+            {show && <b className="pill">{total(team)} pts</b>}
           </div>
           <div className="lineup">
             {[...team]
-              .sort((a, b) => b.rating - a.rating)
+              .sort((a, b) =>
+                show ? b.rating - a.rating : a.name.localeCompare(b.name),
+              )
               .map((p) => (
                 <div key={p.id}>
                   <span className="avatar">
                     <User fill="white" size={19} />
                   </span>
-                  <strong>{p.name}</strong>({p.rating})
+                  <strong>{p.name}</strong>
+                  {show && <small>({p.rating})</small>}
                 </div>
               ))}
           </div>
@@ -90,7 +92,10 @@ function TeamCards({ teams }: { teams: Teams }) {
     </>
   );
 }
-function History({ matches }: { matches: Match[] }) {
+function History({ matches, show }: { matches: Match[]; show: boolean }) {
+  const page = usePage(matches, 155, 102);
+  const [detail, view] = useState<Match | null>(null);
+
   return (
     <>
       <section>
@@ -103,30 +108,47 @@ function History({ matches }: { matches: Match[] }) {
         {!matches.length && (
           <p>Cuando guardes un resultado, vas a verlo acá.</p>
         )}
-        {matches.map((m) => (
-          <details key={m.id}>
-            <summary>
-              <div className="row">
-                <Trophy size={19} />
-                {dateText(m.date)}
-                <small className="pill">
-                  Dif. {Math.abs(m.goalsA - m.goalsB)}
-                </small>
-                <ChevronDown size={17} />
-              </div>
-              <div className="score">
-                <span className="blue">
-                  <Shirt fill="currentColor" /> A
-                </span>
-                {m.goalsA} - {m.goalsB}
-                <span className="red">
-                  B <Shirt fill="currentColor" />
-                </span>
-              </div>
-            </summary>
-            <TeamCards teams={[m.a, m.b]} />
-          </details>
+        {page.items.map((m) => (
+          <button className="match" key={m.id} onClick={() => view(m)}>
+            <div className="row">
+              <Trophy size={19} />
+              {dateText(m.date)}
+              <small className="pill">
+                Dif. {Math.abs(m.goalsA - m.goalsB)}
+              </small>
+              <ChevronDown size={17} />
+            </div>
+            <div className="score">
+              <span className="blue">
+                <Shirt fill="currentColor" /> A
+              </span>
+              {m.goalsA} - {m.goalsB}
+              <span className="red">
+                B <Shirt fill="currentColor" />
+              </span>
+            </div>
+          </button>
         ))}
+        {page.controls}
+        {detail && (
+          <dialog
+            className="detail"
+            ref={(el) => {
+              if (el && !el.open) el.showModal();
+            }}
+            onCancel={() => view(null)}
+          >
+            <div className="row">
+              <h2>
+                {dateText(detail.date)} · {detail.goalsA} - {detail.goalsB}
+              </h2>
+              <button aria-label="Cerrar" onClick={() => view(null)}>
+                <X />
+              </button>
+            </div>
+            <TeamCards teams={[detail.a, detail.b]} show={show} />
+          </dialog>
+        )}
       </section>
       <section className="stats">
         <div className="row">
@@ -164,10 +186,66 @@ function Rating({
     </select>
   );
 }
+function usePage<T>(list: T[], reserve: number, height: number) {
+  const [size, resize] = useState(window.innerHeight);
+  const [page, select] = useState(0);
+  useEffect(() => {
+    const update = () => resize(window.innerHeight);
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  const count = Math.max(1, Math.floor((size - 345 - reserve) / height));
+  const pages = Math.ceil(list.length / count);
+  const current = Math.max(0, Math.min(page, pages - 1));
+  return {
+    items: list.slice(current * count, (current + 1) * count),
+    reset: () => select(0),
+    controls: pages > 1 && (
+      <div className="pages">
+        <button disabled={!current} onClick={() => select(current - 1)}>
+          ‹ Anterior
+        </button>
+        <span>
+          {current + 1} / {pages}
+        </span>
+        <button
+          disabled={current + 1 >= pages}
+          onClick={() => select(current + 1)}
+        >
+          Siguiente ›
+        </button>
+      </div>
+    ),
+  };
+}
 function App() {
-  const { s, set, warning, editable, busy, problem, account, revision } =
-    useClub();
-  const { players, selected, teams, matches } = s;
+  const {
+    s,
+    set,
+    warning,
+    editable,
+    busy: saving,
+    problem,
+    account,
+    revision,
+    guest,
+    online,
+  } = useClub();
+  const { players, matches } = s;
+  const [personal, draft] = useState<{
+    ids: string[];
+    teams: Teams | null;
+    revision: number;
+  } | null>(null);
+  const [drawing, draw] = useState(false);
+  const [resultOpen, showResult] = useState(false);
+  const busy = saving || drawing;
+  const local = guest && personal?.revision === revision ? personal : null;
+  const selected = local?.ids ?? s.selected;
+  const teams = local ? local.teams : s.teams;
+  useEffect(() => {
+    draft(null);
+  }, [guest, revision]);
   const [tab, go] = useState<Tab>("Sorteo");
   const [search, filter] = useState("");
   const [edit, open] = useState<Player | null>(null);
@@ -179,6 +257,7 @@ function App() {
   const [guide, showGuide] = useState(false);
   useEffect(() => {
     open(null);
+    showResult(false);
     score(["", ""]);
   }, [revision, editable]);
   useEffect(() => {
@@ -199,6 +278,7 @@ function App() {
   function navigate(t: Tab) {
     go(t);
     filter("");
+    page.reset();
     window.scrollTo(0, 0);
   }
   function modify(ps: Player[], ids = selected) {
@@ -212,27 +292,43 @@ function App() {
   function toggle(id: string) {
     if (!selected.includes(id) && selected.length === 10)
       return tell("Desmarcá a alguien antes de sumar otro jugador.");
-    modify(
-      players,
-      selected.includes(id)
-        ? selected.filter((x) => x !== id)
-        : [...selected, id],
-    );
+    const ids = selected.includes(id)
+      ? selected.filter((x) => x !== id)
+      : [...selected, id];
+    if (guest) draft({ ids, teams: null, revision });
+    else modify(players, ids);
   }
-  function shuffle() {
+  async function shuffle() {
+    if (guest) {
+      if (!online) return tell("Necesitás conexión para sortear.");
+      draw(true);
+      try {
+        const split = await guestDraw(
+          selected,
+          teams?.[0].map((p) => p.id) ?? [],
+        );
+        const lineup = split.map((ids) =>
+          players.filter((p) => ids.includes(p.id)),
+        ) as Teams;
+        draft({ ids: selected, teams: lineup, revision });
+      } catch (error) {
+        tell((error as Error).message);
+      } finally {
+        draw(false);
+      }
+      return;
+    }
     set({ ...s, teams: balanced(called(s), teams) });
     score(["", ""]);
   }
   async function share() {
     if (!teams) return;
     const text = [
-      "⚽ Fútbol Rosales",
+      local ? "⚽ Fútbol Rosales · Sorteo personal" : "⚽ Fútbol Rosales",
       ...teams.map(
         (t, i) =>
           (i ? "🔴 Equipo B" : "🔵 Equipo A") +
-          " (" +
-          total(t) +
-          " pts): " +
+          (editable ? " (" + total(t) + " pts): " : ": ") +
           t.map((p) => p.name).join(", "),
       ),
     ].join("\n");
@@ -252,7 +348,9 @@ function App() {
     String(now.getDate()).padStart(2, "0"),
   ].join("-");
   const filtered = players.filter((p) => norm(p.name).includes(norm(search)));
-  const diff = teams ? Math.abs(total(teams[0]) - total(teams[1])) : 0;
+  const page = usePage(filtered, 108, 41);
+  const diff =
+    editable && teams ? Math.abs(total(teams[0]) - total(teams[1])) : 0;
   const duplicate =
     edit &&
     players.some((p) => p.id !== edit.id && norm(p.name) === norm(edit.name));
@@ -313,43 +411,63 @@ function App() {
                   className="outline"
                   onClick={() => navigate("Jugadores")}
                 >
-                  {editable ? "Editar" : "Ver plantel"}
+                  {guest ? "Elegir" : editable ? "Editar" : "Ver plantel"}
                 </button>
               </div>
             </section>
-            {editable ? (
+            {editable || guest ? (
               <button
                 className="primary draw"
                 disabled={busy || selected.length !== 10}
                 onClick={shuffle}
               >
                 <Shuffle size={31} />
-                Sortear equipos
+                {drawing
+                  ? "Sorteando…"
+                  : teams && (!guest || local)
+                    ? "Volver a sortear"
+                    : "Sortear equipos"}
               </button>
             ) : (
               !teams && <section>Todavía no hay equipos sorteados.</section>
             )}
+            {guest && (
+              <div className="personal">
+                {local ? (
+                  <>
+                    <span>Sorteo personal · No se guarda</span>
+                    <button onClick={() => draft(null)} disabled={busy}>
+                      Restablecer
+                    </button>
+                  </>
+                ) : (
+                  <span>Tu sorteo es privado y no se guarda.</span>
+                )}
+              </div>
+            )}
             {teams && (
               <>
-                <TeamCards teams={teams} />
-                <section className="balance">
-                  <Scale size={34} />
-                  <div>
-                    <strong>
-                      Diferencia: {diff} {diff === 1 ? "punto" : "puntos"}
-                    </strong>
-                    <br />
-                    Promedios:{" "}
-                    {teams
-                      .map((t) => (total(t) / 5).toFixed(1).replace(".", ","))
-                      .join(" vs ")}
-                  </div>
-                </section>
+                <TeamCards teams={teams} show={editable} />
+                {editable && (
+                  <section className="balance">
+                    <Scale size={34} />
+                    <div>
+                      <strong>
+                        Diferencia: {diff} {diff === 1 ? "punto" : "puntos"}
+                      </strong>
+                      <br />
+                      Promedios:{" "}
+                      {teams
+                        .map((t) => (total(t) / 5).toFixed(1).replace(".", ","))
+                        .join(" vs ")}
+                    </div>
+                  </section>
+                )}
                 <div className="actions">
                   {editable && (
-                    <button disabled={busy} onClick={shuffle}>
-                      <RotateCcw size={21} />
-                      Volver a sortear
+                    <button disabled={busy} onClick={() => showResult(true)}>
+                      <Save size={18} />
+                      Resultado
                     </button>
                   )}
                   <button className="outline" onClick={share}>
@@ -357,9 +475,28 @@ function App() {
                     Compartir
                   </button>
                 </div>
-                {editable && (
-                  <section>
-                    <h2>Registrar resultado</h2>
+                {editable && resultOpen && (
+                  <dialog
+                    ref={(el) => {
+                      if (el && !el.open) el.showModal();
+                    }}
+                    onCancel={() => {
+                      score(["", ""]);
+                      showResult(false);
+                    }}
+                  >
+                    <div className="row">
+                      <h2>Registrar resultado</h2>
+                      <button
+                        aria-label="Cerrar"
+                        onClick={() => {
+                          score(["", ""]);
+                          showResult(false);
+                        }}
+                      >
+                        <X />
+                      </button>
+                    </div>
                     <form
                       onSubmit={async (e) => {
                         e.preventDefault();
@@ -370,6 +507,7 @@ function App() {
                         )
                           return;
                         score(["", ""]);
+                        showResult(false);
                         navigate("Historial");
                       }}
                     >
@@ -401,7 +539,7 @@ function App() {
                         Guardar partido
                       </button>
                     </form>
-                  </section>
+                  </dialog>
                 )}
               </>
             )}
@@ -435,15 +573,18 @@ function App() {
                 type="search"
                 placeholder="Buscar jugador..."
                 value={search}
-                onChange={(e) => filter(e.target.value)}
+                onChange={(e) => {
+                  page.reset();
+                  filter(e.target.value);
+                }}
               />
             </label>
-            {filtered.map((p) => (
+            {page.items.map((p) => (
               <div key={p.id} className="player">
                 <label>
                   <input
                     type="checkbox"
-                    disabled={!editable || busy}
+                    disabled={(!editable && !guest) || busy}
                     checked={selected.includes(p.id)}
                     onChange={() => toggle(p.id)}
                   />
@@ -471,11 +612,10 @@ function App() {
                       <EllipsisVertical size={20} />
                     </button>
                   </fieldset>
-                ) : (
-                  <b className="pill">{p.rating} pts</b>
-                )}
+                ) : null}
               </div>
             ))}
+            {page.controls}
             {!filtered.length && <p>Sin jugadores para mostrar.</p>}
             <button className="outline wide" onClick={() => navigate("Sorteo")}>
               <Check size={18} />
@@ -483,7 +623,7 @@ function App() {
             </button>
           </section>
         )}
-        {tab === "Historial" && <History matches={matches} />}
+        {tab === "Historial" && <History matches={matches} show={editable} />}
       </main>
       {edit && editable && (
         <dialog

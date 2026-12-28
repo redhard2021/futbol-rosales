@@ -6,13 +6,32 @@ const url = import.meta.env.VITE_PUBLIC_SUPABASE_URL;
 const key = import.meta.env.VITE_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 const db = url && key ? createClient(url, key) : null;
 export const shared = !!db;
-type Row = { revision: number; payload: State };
+type Row = { privileged?: boolean; revision: number; payload: State };
 const empty: State = { players: [], selected: [], teams: null, matches: [] };
 const cache = "rosales-cloud-v1";
+function safeCopy(row: Row): Row {
+  return JSON.parse(
+    JSON.stringify(row, (key, v) =>
+      key === "rating" || key === "privileged" ? undefined : v,
+    ),
+  );
+}
+export async function guestDraw(ids: string[], previous: string[]) {
+  const result = await db!.rpc("rosales_draw", { ids, previous_ids: previous });
+  if (result.error || !result.data)
+    throw Error(
+      "No se pudo sortear. Revisá la conexión o actualizá el plantel.",
+    );
+  return result.data as [string[], string[]];
+}
 function cached(): Row {
   try {
     const data = JSON.parse(localStorage.getItem(cache) || "null");
-    if (data?.payload?.players) return data;
+    if (data?.payload?.players) {
+      const safe = safeCopy(data);
+      localStorage.setItem(cache, JSON.stringify(safe));
+      return safe;
+    }
   } catch {}
   return { revision: 0, payload: empty };
 }
@@ -29,14 +48,16 @@ export function useClub() {
   const saving = useRef(false);
   const latest = useRef(row.revision);
   const admin = session?.user.app_metadata.rosales === "admin";
-  const editable = !db || !!(online && admin && row.revision);
+  const table = admin ? "rosales" : "rosales_guest";
+  const editable = !db || !!(online && admin && row.revision && row.privileged);
+  const visible = db && !editable && row.privileged ? safeCopy(row) : row;
   function accept(data: Row) {
     if (data.revision < latest.current) return;
     latest.current = data.revision;
-    replace(data);
+    replace({ ...data, privileged: admin });
     connect(true);
     try {
-      localStorage.setItem(cache, JSON.stringify(data));
+      localStorage.setItem(cache, JSON.stringify(safeCopy(data)));
       warn(false);
     } catch {
       warn(true);
@@ -53,14 +74,20 @@ export function useClub() {
       return;
     }
     const client = db;
-    let live = true;
+
     const {
       data: { subscription },
     } = client.auth.onAuthStateChange((_, session) => auth(session));
+    return () => subscription.unsubscribe();
+  }, [legacy]);
+  useEffect(() => {
+    if (!db) return;
+    const client = db;
+    let live = true;
     async function refresh() {
       if (document.hidden) return;
       const { data, error } = await client
-        .from("rosales")
+        .from(table)
         .select()
         .eq("id", 1)
         .single();
@@ -69,10 +96,10 @@ export function useClub() {
       else accept(data as Row);
     }
     const channel = client
-      .channel("partido")
+      .channel("partido-" + table)
       .on(
         "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "rosales" },
+        { event: "UPDATE", schema: "public", table },
         (ev) => {
           if (live) accept(ev.new as Row);
         },
@@ -88,14 +115,14 @@ export function useClub() {
     void refresh();
     return () => {
       live = false;
-      subscription.unsubscribe();
+
       void client.removeChannel(channel);
       clearInterval(timer);
       window.removeEventListener("offline", offline);
       window.removeEventListener("online", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [legacy]);
+  }, [table]);
   async function set(next: State) {
     if (!db) {
       replace({ revision: 0, payload: next });
@@ -151,7 +178,9 @@ export function useClub() {
     );
   } catch {}
   return {
-    s: row.payload,
+    s: visible.payload,
+    guest: !!db && !admin,
+    online,
     set,
     warning,
     editable,
@@ -179,6 +208,10 @@ export function useClub() {
       />
     ),
   };
+}
+function loginEmail(value: string) {
+  const text = value.trim().toLowerCase();
+  return text.includes("@") ? text : text + "@usuarios.rosales.invalid";
 }
 function Access({
   admin,
@@ -210,6 +243,15 @@ function Access({
                 ? "Copia local"
                 : "Conectando…"}
         </span>
+        {importLocal && (
+          <button
+            disabled={busy}
+            onClick={importLocal}
+            title="Importar datos de este dispositivo"
+          >
+            Importar
+          </button>
+        )}
         <button
           onClick={async () => {
             if (admin) {
@@ -224,11 +266,6 @@ function Access({
           {admin ? "Salir" : "Administrar"}
         </button>
       </div>
-      {importLocal && (
-        <button className="outline wide" disabled={busy} onClick={importLocal}>
-          Importar datos de este dispositivo
-        </button>
-      )}
       {login && (
         <dialog
           ref={(el) => {
@@ -242,7 +279,7 @@ function Access({
               const form = new FormData(e.currentTarget);
               send(true);
               const { data, error } = await db!.auth.signInWithPassword({
-                email: String(form.get("email")).trim(),
+                email: loginEmail(String(form.get("email"))),
                 password: String(form.get("password")),
               });
               send(false);
@@ -266,10 +303,12 @@ function Access({
             </div>
             <input
               required
-              type="email"
+              type="text"
+              autoCapitalize="none"
+              spellCheck={false}
               name="email"
               autoComplete="username"
-              placeholder="Correo electrónico"
+              placeholder="Usuario o correo electrónico"
             />
             <input
               required

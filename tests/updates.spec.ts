@@ -44,6 +44,7 @@ test("Actualización automática, edición pendiente y datos offline", async ({
       localStorage.getItem("rosales-teams"),
     );
     expect(saved).toBeTruthy();
+    await page.getByRole("button", { name: "Resultado" }).click();
     const goals = page.locator(".score input").first();
     await goals.fill("4");
     release = next;
@@ -58,6 +59,7 @@ test("Actualización automática, edición pendiente y datos offline", async ({
     );
     await expect(goals).toHaveValue("4");
     await goals.fill("");
+    await page.getByRole("button", { name: "Cerrar" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-build", next);
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await expect(page.locator(".team")).toHaveCount(2);

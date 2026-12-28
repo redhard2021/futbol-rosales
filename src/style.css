@@ -127,7 +127,7 @@ main {
 }
 section,
 dialog,
-details {
+.match {
   border: 1px solid var(--line);
   border-radius: 19px;
   padding: 14px;
@@ -383,29 +383,32 @@ dialog input {
 [role="alert"] {
   color: #ff827c;
 }
-details {
+.match {
   padding: 10px;
   margin-top: 10px;
   border-radius: 14px;
 }
-summary {
-  list-style: none;
-  font-weight: 650;
+.match {
+  display: block;
+  width: 100%;
   font-size: 14px;
+  font-weight: 650;
 }
-summary::-webkit-details-marker {
-  display: none;
-}
-summary .row svg:last-child {
+.match .row svg:last-child {
   margin-left: 0;
+  transform: rotate(-90deg);
 }
-details[open] summary .row svg:last-child {
-  transform: rotate(180deg);
+.detail {
+  padding: 10px;
+  width: min(96%, 460px);
 }
-details .team {
-  margin-top: 9px;
+.detail .team {
+  margin-top: 8px;
 }
-summary .score {
+.detail .team .row {
+  margin: 0 4px;
+}
+.match .score {
   margin: 7px 0 0;
 }
 .row small {
@@ -531,5 +534,247 @@ fieldset {
   }
   .access span svg {
     display: none;
+  }
+}
+.shell {
+  padding-bottom: max(5px, env(safe-area-inset-bottom));
+}
+header {
+  max-width: min(100%, 46dvh);
+  margin: auto;
+  width: 100%;
+}
+main {
+  gap: clamp(6px, 1.2dvh, 12px);
+  margin: 10px 3.6% 4px;
+}
+.access {
+  margin: -4px 4px;
+}
+.today {
+  padding: 8px 13px;
+}
+.today .row + .row {
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.today .row {
+  gap: 10px;
+}
+.today button {
+  padding: 3px 12px;
+}
+.draw {
+  min-height: 44px;
+  font-size: 18px;
+}
+.team {
+  padding: 7px 2%;
+}
+.team .row {
+  margin-bottom: 5px;
+}
+.team .pill {
+  padding: 4px 10px;
+}
+.lineup {
+  line-height: 1.2;
+}
+.lineup small {
+  font-size: 13px;
+}
+.lineup strong {
+  margin: 4px 0 1px;
+}
+.balance {
+  padding: 5px;
+}
+.pages,
+.personal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  font-size: 13px;
+  color: #b8d1d4;
+}
+.personal {
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.personal button,
+.pages button {
+  color: var(--lime);
+  font-size: 13px;
+  min-height: 32px;
+}
+.player,
+.player label {
+  min-height: 40px;
+}
+.player button {
+  min-height: 38px;
+}
+.players {
+  padding: 10px;
+}
+.players p,
+.players .search {
+  margin: 6px 0;
+}
+.players .wide {
+  min-height: 36px;
+  margin-top: 5px;
+}
+footer button {
+  min-height: 30px;
+}
+.stats {
+  padding: 9px;
+}
+.stats > div + div {
+  margin-top: 5px;
+}
+.stats > div + div div {
+  padding: 6px 1px;
+}
+@media (max-height: 760px) {
+  header {
+    max-width: 36dvh;
+  }
+  nav button {
+    min-height: 38px;
+  }
+  main {
+    gap: 7px;
+    margin-top: 8px;
+  }
+  .team .row svg {
+    width: 24px;
+    height: 24px;
+  }
+  .team .row h2,
+  .today h2 {
+    font-size: 17px;
+  }
+  .today {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px;
+  }
+  .today .row + .row {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .today .row + .row svg,
+  .today .pill {
+    display: none;
+  }
+  .today strong,
+  .today button {
+    font-size: 13px;
+  }
+  .today button {
+    min-height: 28px;
+  }
+  .team .avatar {
+    width: 26px;
+    height: 26px;
+  }
+  .actions button,
+  .draw {
+    min-height: 38px;
+  }
+  .balance {
+    font-size: 13px;
+    line-height: 1.2;
+  }
+  .balance strong {
+    font-size: 15px;
+  }
+  .team .pill {
+    font-size: 14px;
+  }
+}
+@media (max-height: 660px) {
+  header {
+    max-width: 30dvh;
+  }
+  .team .avatar,
+  .today svg,
+  .balance svg {
+    display: none;
+  }
+  .team .row {
+    margin-bottom: 1px;
+  }
+  .balance br {
+    display: none;
+  }
+  .balance strong {
+    margin-right: 8px;
+    font-size: 13px;
+  }
+  .today {
+    font-size: 13px;
+  }
+  .actions button,
+  .draw {
+    min-height: 36px;
+  }
+  .stats b {
+    font-size: 18px;
+  }
+  .personal,
+  .personal button {
+    font-size: 12px;
+    min-height: 22px;
+  }
+}
+@media (max-height: 540px) {
+  header {
+    display: none;
+  }
+  .team {
+    padding: 4px;
+  }
+  .team .row h2 {
+    font-size: 15px;
+  }
+  .lineup strong {
+    margin: 0;
+  }
+  .balance {
+    display: none;
+  }
+  main {
+    gap: 4px;
+  }
+}
+@media (max-width: 360px) {
+  .access {
+    font-size: 11px;
+  }
+  .personal {
+    gap: 4px;
+  }
+  .today h2 {
+    font-size: 15px;
+  }
+  .players p {
+    font-size: 12px;
+  }
+}
+@media (max-width: 365px) {
+  .access:has(button + button) svg {
+    display: none;
+  }
+  .access:has(button + button) button {
+    font-size: 11px;
   }
 }
