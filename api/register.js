@@ -74,7 +74,7 @@ export default async function register(req, res) {
         return fail(400, "Elegí una contraseña más segura.");
       throw result.error;
     }
-    return res.status(201).json({ created: true });
+    return res.status(201).json({ created: true, userId: result.data.user.id });
   } catch {
     return fail(
       503,

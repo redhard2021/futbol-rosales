@@ -1096,3 +1096,28 @@ section.today button.outline {
   text-align: center;
   font-size: 14px;
 }
+.import-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.import-counts span {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 650;
+  padding: 12px 6px;
+  background: #091d19;
+  border: 1px solid #335e49;
+  border-radius: 12px;
+}
+.import-counts svg,
+.import-data strong {
+  color: var(--lime);
+}
+.import-data p {
+  line-height: 1.45;
+}

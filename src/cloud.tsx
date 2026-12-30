@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { Copy, LogOut, ShieldCheck, X, Smartphone, Users } from "lucide-react";
+import {
+  Copy,
+  History,
+  LogOut,
+  ShieldCheck,
+  X,
+  Smartphone,
+  Users,
+} from "lucide-react";
 import { read, persist, type State } from "./model";
 import { loginId } from "../identity.js";
 const url = import.meta.env.VITE_PUBLIC_SUPABASE_URL;
@@ -10,6 +18,7 @@ type Team = { club: number; admin: boolean; code: string | null };
 export type Club = { user: string; team: Team | null };
 type Row = { revision: number; payload: State };
 const empty: State = { players: [], selected: [], teams: null, matches: [] };
+const pendingImport = "rosales-new-team";
 const device = "rosales-device-v2";
 function get<T>(key: string): T | null {
   try {
@@ -247,6 +256,14 @@ export function useClub({ user, team }: Club) {
       wait(false);
     }
   }
+  const [promptImport, prompt] = useState(() => {
+    try {
+      return !!team?.admin && sessionStorage.getItem(pendingImport) === user;
+    } catch {
+      return false;
+    }
+  });
+  const { players, matches } = local.state;
   const canImport =
     team &&
     editable &&
@@ -254,7 +271,17 @@ export function useClub({ user, team }: Club) {
     !local.error &&
     !row.payload.players.length &&
     !row.payload.matches.length &&
-    (local.state.players.length || local.state.matches.length);
+    (players.length > 0 || matches.length > 0);
+  function dismissImport() {
+    prompt(false);
+    try {
+      if (sessionStorage.getItem(pendingImport) === user)
+        sessionStorage.removeItem(pendingImport);
+    } catch {}
+  }
+  useEffect(() => {
+    if (promptImport && online && !canImport) dismissImport();
+  }, [promptImport, online, canImport]);
   return {
     s: row.payload,
     shared: cloud,
@@ -267,27 +294,66 @@ export function useClub({ user, team }: Club) {
     problem,
     revision: row.revision,
     account: db && (
-      <Access
-        team={team}
-        busy={busy}
-        online={online}
-        loaded={!!row.revision}
-        user={user}
-        importLocal={
-          canImport
-            ? () => {
-                if (
-                  confirm(
-                    "¿Copiar el plantel, sorteo e historial de este dispositivo al equipo " +
-                      team.code +
-                      "? La copia local se conserva.",
-                  )
-                )
-                  void set(local.state);
-              }
-            : undefined
-        }
-      />
+      <>
+        <Access
+          team={team}
+          busy={busy}
+          online={online}
+          loaded={!!row.revision}
+          user={user}
+          importLocal={canImport ? () => prompt(true) : undefined}
+        />
+        {promptImport && canImport && (
+          <dialog
+            className="auth import-data"
+            aria-labelledby="import-title"
+            ref={(el) => {
+              if (el && !el.open) el.showModal();
+            }}
+            onCancel={(e) => {
+              e.preventDefault();
+              if (!busy) dismissImport();
+            }}
+          >
+            <div className="row">
+              <Smartphone />
+              <h2 id="import-title">Encontramos datos en este dispositivo</h2>
+            </div>
+            <div className="import-counts">
+              <span>
+                <Users size={19} />
+                {players.length}{" "}
+                {players.length === 1 ? "jugador" : "jugadores"}
+              </span>
+              <span>
+                <History size={19} />
+                {matches.length} {matches.length === 1 ? "partido" : "partidos"}
+              </span>
+            </div>
+            <p>
+              ¿Querés copiar tus datos al equipo <strong>{team.code}</strong>{" "}
+              para acceder desde otros dispositivos?
+            </p>
+            <small>
+              Se incluyen los puntajes, el formato y el sorteo actual, si lo
+              hay. La copia local se conserva.
+            </small>
+            {problem && <p role="alert">{problem}</p>}
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={async () => {
+                if (await set(local.state)) dismissImport();
+              }}
+            >
+              {busy ? "Importando…" : "Sí, importar mis datos"}
+            </button>
+            <button className="switch" disabled={busy} onClick={dismissImport}>
+              Empezar desde cero
+            </button>
+          </dialog>
+        )}
+      </>
     ),
   };
 }
@@ -417,6 +483,14 @@ function Access({
                       (await res.json()).error || "No pudimos crear tu cuenta.",
                     );
                     return;
+                  }
+                  if (!code) {
+                    const { userId } = await res.json();
+                    try {
+                      if (userId) sessionStorage.setItem(pendingImport, userId);
+                    } catch {
+                      // Manual import remains available without session storage.
+                    }
                   }
                 }
                 let { error } = await db!.auth.signInWithPassword({
