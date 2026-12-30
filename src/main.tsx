@@ -18,7 +18,6 @@ import {
   ChevronDown,
   Check,
   X,
-  Download,
 } from "lucide-react";
 import {
   balanced,
@@ -35,6 +34,7 @@ import {
   type Match,
 } from "./model";
 import "./style.css";
+import { useInstall } from "./install";
 import { watchUpdates } from "./updates";
 import { guestDraw, SessionGate, type Club, useClub } from "./cloud";
 
@@ -258,10 +258,7 @@ function App({ club }: { club: Club }) {
   const [edit, open] = useState<Player | null>(null);
   const [goals, score] = useState(["", ""]);
   const [notice, tell] = useState("");
-  const [install, promptInstall] = useState<
-    (Event & { prompt: () => Promise<void> }) | null
-  >(null);
-  const [guide, showGuide] = useState(false);
+  const { offer, installUI } = useInstall();
   useEffect(() => {
     open(null);
     showResult(false);
@@ -272,16 +269,6 @@ function App({ club }: { club: Club }) {
     const timer = setTimeout(() => tell(""), 3200);
     return () => clearTimeout(timer);
   }, [notice]);
-  useEffect(() => {
-    const listen = (e: Event) => {
-      if ("prompt" in e) {
-        e.preventDefault();
-        promptInstall(e as Event & { prompt: () => Promise<void> });
-      }
-    };
-    window.addEventListener("beforeinstallprompt", listen);
-    return () => window.removeEventListener("beforeinstallprompt", listen);
-  }, []);
   function navigate(t: Tab) {
     go(t);
     filter("");
@@ -329,6 +316,7 @@ function App({ club }: { club: Club }) {
           players.filter((p) => ids.includes(p.id)),
         ) as Teams;
         draft({ size, ids: selected, teams: lineup, revision });
+        offer();
       } catch (error) {
         tell((error as Error).message);
       } finally {
@@ -336,7 +324,7 @@ function App({ club }: { club: Club }) {
       }
       return;
     }
-    set({ ...s, teams: balanced(called(s), teams) });
+    if (await set({ ...s, teams: balanced(called(s), teams) })) offer();
     score(["", ""]);
   }
   async function share() {
@@ -777,50 +765,7 @@ function App({ club }: { club: Club }) {
         </dialog>
       )}
       {notice && <div role="status">{notice}</div>}
-      {guide && (
-        <dialog
-          ref={(el) => {
-            if (el && !el.open) el.showModal();
-          }}
-          onCancel={() => showGuide(false)}
-        >
-          <h2>Instalar Fútbol Rosales</h2>
-          <p>
-            <b>iPhone o iPad</b>
-            <br />
-            Abrí el sitio en Safari, tocá Compartir y elegí Agregar a inicio.
-            Activá Abrir como app web si aparece esa opción.
-          </p>
-          <p>
-            <b>Android</b>
-            <br />
-            En el menú de Chrome, elegí Agregar a la pantalla principal y luego
-            Instalar.
-          </p>
-          <p>
-            Necesitás conexión la primera vez.{" "}
-            {shared
-              ? "Podés consultar la última copia sin conexión. Para editar necesitás internet."
-              : "Los datos se guardan en este dispositivo."}
-          </p>
-          <button className="primary" onClick={() => showGuide(false)}>
-            Entendido
-          </button>
-        </dialog>
-      )}
-      <footer>
-        <button
-          onClick={async () => {
-            if (install) {
-              await install.prompt();
-              promptInstall(null);
-            } else showGuide(true);
-          }}
-        >
-          <Download size={16} />
-          Instalar aplicación
-        </button>
-      </footer>
+      {installUI}
     </div>
   );
 }
