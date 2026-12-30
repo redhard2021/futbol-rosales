@@ -22,6 +22,9 @@ import {
 } from "lucide-react";
 import {
   balanced,
+  formats,
+  changeSize,
+  type Size,
   called,
   result,
   stats,
@@ -64,7 +67,7 @@ function dateText(date: string) {
 }
 function TeamCards({ teams, show }: { teams: Teams; show: boolean }) {
   return (
-    <>
+    <div className="teams" data-size={teams[0].length}>
       {teams.map((team, i) => (
         <section key={i} className={"team " + (i ? "red" : "blue")}>
           <div className="row">
@@ -89,7 +92,7 @@ function TeamCards({ teams, show }: { teams: Teams; show: boolean }) {
           </div>
         </section>
       ))}
-    </>
+    </div>
   );
 }
 function History({ matches, show }: { matches: Match[]; show: boolean }) {
@@ -112,7 +115,7 @@ function History({ matches, show }: { matches: Match[]; show: boolean }) {
           <button className="match" key={m.id} onClick={() => view(m)}>
             <div className="row">
               <Trophy size={19} />
-              {dateText(m.date)}
+              {dateText(m.date)} · {m.a.length}v{m.a.length}
               <small className="pill">
                 Dif. {Math.abs(m.goalsA - m.goalsB)}
               </small>
@@ -234,6 +237,7 @@ function App({ club }: { club: Club }) {
   } = useClub(club);
   const { players, matches } = s;
   const [personal, draft] = useState<{
+    size: Size;
     ids: string[];
     teams: Teams | null;
     revision: number;
@@ -242,6 +246,8 @@ function App({ club }: { club: Club }) {
   const [resultOpen, showResult] = useState(false);
   const busy = saving || drawing;
   const local = guest && personal?.revision === revision ? personal : null;
+  const size = local?.size ?? s.size ?? 5;
+  const needed = 2 * size;
   const selected = local?.ids ?? s.selected;
   const teams = local ? local.teams : s.teams;
   useEffect(() => {
@@ -290,13 +296,24 @@ function App({ club }: { club: Club }) {
     }
     set(next);
   }
+  function chooseSize(next: Size) {
+    if (next === size || busy) return;
+    if (guest)
+      draft({
+        size: next,
+        ids: selected.slice(0, next * 2),
+        teams: null,
+        revision,
+      });
+    else if (editable) void set(changeSize(s, next));
+  }
   function toggle(id: string) {
-    if (!selected.includes(id) && selected.length === 10)
+    if (!selected.includes(id) && selected.length === needed)
       return tell("Desmarcá a alguien antes de sumar otro jugador.");
     const ids = selected.includes(id)
       ? selected.filter((x) => x !== id)
       : [...selected, id];
-    if (guest) draft({ ids, teams: null, revision });
+    if (guest) draft({ size, ids, teams: null, revision });
     else modify(players, ids);
   }
   async function shuffle() {
@@ -311,7 +328,7 @@ function App({ club }: { club: Club }) {
         const lineup = split.map((ids) =>
           players.filter((p) => ids.includes(p.id)),
         ) as Teams;
-        draft({ ids: selected, teams: lineup, revision });
+        draft({ size, ids: selected, teams: lineup, revision });
       } catch (error) {
         tell((error as Error).message);
       } finally {
@@ -326,6 +343,7 @@ function App({ club }: { club: Club }) {
     if (!teams) return;
     const text = [
       local ? "⚽ Fútbol Rosales · Sorteo personal" : "⚽ Fútbol Rosales",
+      size + "v" + size,
       ...teams.map(
         (t, i) =>
           (i ? "🔴 Equipo B" : "🔵 Equipo A") +
@@ -399,14 +417,13 @@ function App({ club }: { club: Club }) {
                   <h2>Partido de hoy</h2>
                   {dateText(today)}
                 </div>
-                <b className="pill">5 vs 5</b>
               </div>
               <div className="row">
                 <Users size={29} fill="currentColor" />
                 <strong>
-                  {selected.length === 10
-                    ? "10 jugadores"
-                    : selected.length + " de 10 jugadores"}
+                  {selected.length === needed
+                    ? needed + " jugadores"
+                    : selected.length + " de " + needed + " jugadores"}
                 </strong>
                 <button
                   className="outline"
@@ -414,6 +431,22 @@ function App({ club }: { club: Club }) {
                 >
                   {guest ? "Elegir" : editable ? "Editar" : "Ver plantel"}
                 </button>
+              </div>
+              <div
+                className="formats"
+                role="group"
+                aria-label="Formato del partido"
+              >
+                {formats.map((n) => (
+                  <button
+                    key={n}
+                    aria-pressed={size === n}
+                    disabled={busy || (!editable && !guest)}
+                    onClick={() => chooseSize(n)}
+                  >
+                    {n}v{n}
+                  </button>
+                ))}
               </div>
             </section>
             {!players.length && editable ? (
@@ -433,10 +466,33 @@ function App({ club }: { club: Club }) {
                   Cargar jugadores
                 </button>
               </section>
+            ) : (editable || guest) && selected.length < needed ? (
+              <>
+                <button
+                  className="primary draw"
+                  disabled={busy}
+                  onClick={() => navigate("Jugadores")}
+                >
+                  <Users size={23} />
+                  Completar convocatoria
+                </button>
+                {players.length < needed && (
+                  <p className="missing">
+                    Para jugar {size}v{size}{" "}
+                    {needed - players.length === 1
+                      ? "falta sumar 1 jugador"
+                      : "hay que sumar " +
+                        (needed - players.length) +
+                        " jugadores"}{" "}
+                    al plantel.
+                    {guest ? " Pedile al administrador que los agregue." : ""}
+                  </p>
+                )}
+              </>
             ) : editable || guest ? (
               <button
                 className="primary draw"
-                disabled={busy || selected.length !== 10}
+                disabled={busy || selected.length !== needed}
                 onClick={shuffle}
               >
                 <Shuffle size={31} />
@@ -476,7 +532,9 @@ function App({ club }: { club: Club }) {
                       <br />
                       Promedios:{" "}
                       {teams
-                        .map((t) => (total(t) / 5).toFixed(1).replace(".", ","))
+                        .map((t) =>
+                          (total(t) / t.length).toFixed(1).replace(".", ","),
+                        )
                         .join(" vs ")}
                     </div>
                   </section>
@@ -583,7 +641,7 @@ function App({ club }: { club: Club }) {
               {editable
                 ? "Editá puntajes y elegí quiénes vienen"
                 : "Convocados"}{" "}
-              · {selected.length}/10
+              · {selected.length}/{needed}
             </p>
             <label className="search">
               <Search size={19} />
@@ -637,7 +695,7 @@ function App({ club }: { club: Club }) {
             {!filtered.length && <p>Sin jugadores para mostrar.</p>}
             <button className="outline wide" onClick={() => navigate("Sorteo")}>
               <Check size={18} />
-              Listo · {selected.length}/10
+              Listo · {selected.length}/{needed}
             </button>
           </section>
         )}

@@ -2,7 +2,7 @@
 
 [Aplicación](https://futbol-rosales.vercel.app) · [Despliegues](https://github.com/redhard2021/futbol-rosales/actions)
 
-PWA para organizar partidos de fútbol 5 con React, TypeScript, Vite, Lucide y Supabase. Para instalar en Android usá el menú de Chrome. En iOS abrí Safari y elegí Compartir → Agregar a inicio.
+PWA para organizar partidos de fútbol amateur con React, TypeScript, Vite, Lucide y Supabase. Para instalar en Android usá el menú de Chrome. En iOS abrí Safari y elegí Compartir → Agregar a inicio.
 
 ## Acceso y grupos
 
@@ -20,7 +20,7 @@ La base aplica las reglas de acceso en PostgreSQL. La inscripción crea la membr
 
 Con Node 24 ejecutá npm ci y npm run dev. Sin variables se usa una demostración de datos locales para las pruebas. Para instalar una instancia independiente:
 
-1. Ejecutá supabase/schema.sql, supabase/guests.sql y supabase/groups.sql en orden. El script supabase/test-groups.sql prueba el aislamiento en una transacción que revierte sus filas temporales.
+1. Ejecutá supabase/schema.sql, supabase/guests.sql, supabase/groups.sql y supabase/formats.sql en orden. Los scripts supabase/test-groups.sql y supabase/test-formats.sql verifican el aislamiento y los formatos con datos temporales.
 2. Configurá VITE_PUBLIC_SUPABASE_URL y VITE_PUBLIC_SUPABASE_PUBLISHABLE_KEY para el cliente. La función de Vercel api/register.js necesita SUPABASE_URL y SUPABASE_SECRET_KEY exclusivamente en el servidor. Usá vercel dev para probar el registro integrado.
 3. Para las pruebas sin variables ejecutá npm test, npm run build, npx playwright install chromium y npm run e2e.
 
@@ -30,7 +30,7 @@ Trabajá en develop. Al subir cambios, GitHub Actions ejecuta pruebas, compila y
 
 ## Sorteo
 
-Se evalúan las 126 divisiones únicas de diez jugadores en dos equipos de cinco. Se elige al azar entre las que están a dos puntos o menos de la diferencia mínima, evitando repetir el último reparto si hay alternativas. Los resultados conservan los nombres y puntajes de ese partido. Las estadísticas cuentan victorias por color.
+En Partido de hoy elegí 5v5, 7v7, 8v8 u 11v11. Convocá 10, 14, 16 o 22 jugadores según el formato. Al cambiarlo se descarta el sorteo activo y se conservan los primeros convocados hasta completar el nuevo cupo. Los miembros solo cambian su sorteo personal. Los partidos anteriores sin formato siguen siendo 5v5. Se elige al azar entre las que están a dos puntos o menos de la diferencia mínima, evitando repetir el último reparto si hay alternativas. Los resultados conservan los nombres y puntajes de ese partido. Las estadísticas cuentan victorias por color.
 
 
 

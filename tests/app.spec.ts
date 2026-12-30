@@ -102,3 +102,69 @@ test("Chrome no informa impedimentos de instalación", async ({
     await context.close();
   }
 });
+
+test("Formatos, convocatoria, tarjetas e historial para 22 jugadores", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const players = Array.from({ length: 22 }, (_, i) => ({
+      id: String(i + 1),
+      name: "Jugador" + (i + 1),
+      rating: 1 + (i % 10),
+    }));
+    localStorage.setItem("rosales-players", JSON.stringify(players));
+    localStorage.setItem(
+      "rosales-selected",
+      JSON.stringify(players.slice(0, 10).map((p) => p.id)),
+    );
+    localStorage.setItem("rosales-teams", "null");
+  });
+  await page.reload();
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  for (const size of [5, 7, 8, 11]) {
+    await click(size + "v" + size);
+    if (size > 5) {
+      await click("Completar convocatoria");
+      while (
+        (await page.getByRole("checkbox", { checked: false }).count()) ||
+        (await page.getByText("Siguiente ›").isEnabled())
+      ) {
+        if (
+          await page.getByText("Listo · " + 2 * size + "/" + 2 * size).count()
+        )
+          break;
+        const boxes = page.getByRole("checkbox", { checked: false });
+        if (await boxes.count()) await boxes.first().check();
+        else await click("Siguiente ›");
+      }
+      await click("Sorteo");
+    }
+    await click("Sortear equipos");
+    await expect(page.locator(".lineup strong")).toHaveCount(size * 2);
+    await page.reload();
+    await expect(page.locator(".formats [aria-pressed=true]")).toHaveText(
+      size + "v" + size,
+    );
+    await expect(page.locator(".lineup strong")).toHaveCount(size * 2);
+    await expect(page.locator(".team")).toHaveCount(2);
+    for (const [width, height] of [
+      [320, 568],
+      [375, 667],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollHeight))
+        .toBe(height);
+    }
+  }
+  await click("Resultado");
+  await page.locator(".score input").first().fill("2");
+  await page.locator(".score input").last().fill("1");
+  await click("Guardar partido");
+  await expect(page.locator(".match")).toContainText("11v11");
+  await page.locator(".match").click();
+  await expect(page.locator(".detail .lineup strong")).toHaveCount(22);
+});

@@ -8,7 +8,11 @@ export type Match = {
   goalsA: number;
   goalsB: number;
 };
+export const formats = [5, 7, 8, 11] as const;
+export type Size = (typeof formats)[number];
+const validSize = (n: unknown): n is Size => formats.some((size) => size === n);
 export type State = {
+  size?: Size;
   players: Player[];
   selected: string[];
   matches: Match[];
@@ -49,7 +53,9 @@ const roster = (ps: any): ps is Player[] =>
 const pair = (t: any): t is Teams =>
   Array.isArray(t) &&
   t.length === 2 &&
-  t.every((x) => Array.isArray(x) && x.length === 5) &&
+  t.every(
+    (x) => Array.isArray(x) && x.length === t[0].length && validSize(x.length),
+  ) &&
   roster(t.flat());
 const goal = (n: number) => Number.isSafeInteger(n) && n >= 0;
 const validMatch = (m: any) =>
@@ -66,37 +72,69 @@ export function balanced(
   previous: Teams | null = null,
   random = Math.random,
 ): Teams {
-  if (!roster(players) || players.length !== 10)
+  const n = players.length / 2;
+  if (!roster(players) || !validSize(n))
     throw Error(
-      "Se necesitan 10 jugadores distintos con puntajes del 1 al 10.",
+      "Se necesitan 10, 14, 16 o 22 jugadores distintos con puntajes del 1 al 10.",
     );
-  const options: { a: Player[]; b: Player[]; delta: number }[] = [];
-  // Fix one player to enumerate each unordered partition once.
-  for (let mask = 1; mask < 1024; mask += 2) {
-    const a = players.filter((_, i) => mask & (1 << i));
-    if (a.length !== 5) continue;
-    const b = players.filter((_, i) => !(mask & (1 << i)));
-    options.push({ a, b, delta: Math.abs(total(a) - total(b)) });
-  }
-  const best = Math.min(...options.map((o) => o.delta));
-  const shortlist = options.filter((o) => o.delta <= best + 2);
-  const fresh = shortlist.filter(
-    ({ a }) =>
-      !previous?.some((team) =>
-        team.every((p) => a.some((x) => x.id === p.id)),
-      ),
+  const sum = total(players);
+  const previousSide = previous?.find((team) =>
+    team.some((p) => p.id === players[0].id),
   );
-  const pool = fresh.length ? fresh : shortlist;
-  const { a, b } = pool[Math.floor(random() * pool.length)];
+  const old =
+    previousSide?.length === n
+      ? players.reduce(
+          (mask, p, i) =>
+            previousSide.some((x) => x.id === p.id) ? mask | (1 << i) : mask,
+          0,
+        )
+      : 0;
+  // Pin player 0 to avoid mirrored partitions. Keep only one uniform sample per
+  // difference, even with 352,716 possible 11v11 splits.
+  const counts = new Uint32Array(10 * n + 1),
+    samples = new Uint32Array(counts.length);
+  let best = Infinity,
+    oldDelta = Infinity;
+  function visit(start: number, left: number, mask: number, points: number) {
+    if (left === 0) {
+      const delta = Math.abs(sum - 2 * points);
+      best = Math.min(best, delta);
+      if (mask === old) {
+        oldDelta = delta;
+        return;
+      }
+      if (random() * ++counts[delta] < 1) samples[delta] = mask;
+      return;
+    }
+    for (let i = start; i <= players.length - left; i++)
+      visit(i + 1, left - 1, mask | (1 << i), points + players[i].rating);
+  }
+  visit(1, n - 1, 1, players[0].rating);
+  const weight = counts[best] + (counts[best + 2] ?? 0);
+  const chosen = weight
+    ? random() * weight < counts[best]
+      ? samples[best]
+      : samples[best + 2]
+    : old;
+  if (!chosen || (!weight && oldDelta > best + 2))
+    throw Error("No se pudo armar el partido.");
+  const a = players.filter((_, i) => chosen & (1 << i));
+  const b = players.filter((_, i) => !(chosen & (1 << i)));
   return random() < 0.5 ? [a, b] : [b, a];
+}
+export function changeSize(s: State, size: Size): State {
+  if ((s.size ?? 5) === size) return s;
+  return { ...s, size, selected: s.selected.slice(0, 2 * size), teams: null };
 }
 export function update(s: State, players: Player[], ids: string[]): State {
   if (!roster(players)) throw Error("Plantel inválido");
   const selected = [...new Set(ids)]
     .filter((id) => players.some((p) => p.id === id))
-    .slice(0, 10);
+    .slice(0, (s.size ?? 5) * 2);
   const teams =
     s.teams &&
+    s.teams[0].length === (s.size ?? 5) &&
+    selected.length === (s.size ?? 5) * 2 &&
     s.teams
       .flat()
       .every(
@@ -147,10 +185,11 @@ export function read(get: (k: string) => string | null) {
     error = true;
     return fallback;
   }
+  const size = load<Size>("size", 5, validSize);
   const players = load("players", sample, roster);
   const selected = load(
     "selected",
-    players.slice(0, 10).map((p) => p.id),
+    players.slice(0, 2 * size).map((p) => p.id),
     Array.isArray,
   );
   const matches = load<Match[]>(
@@ -164,7 +203,7 @@ export function read(get: (k: string) => string | null) {
     (v) => v === null || pair(v),
   );
   const state = update(
-    { players, selected, matches, teams: teams ?? null },
+    { size, players, selected, matches, teams: teams ?? null },
     players,
     selected,
   );
@@ -172,12 +211,21 @@ export function read(get: (k: string) => string | null) {
     !error &&
     teams === undefined &&
     !matches.length &&
-    state.selected.length === 10
+    state.selected.length === 2 * size
   )
     state.teams = balanced(called(state));
   return { state, error };
 }
 export function persist(s: State, set: (k: string, v: string) => void) {
-  for (const key of ["players", "selected", "matches", "teams"] as const)
-    set("rosales-" + key, JSON.stringify(s[key]));
+  for (const key of [
+    "size",
+    "players",
+    "selected",
+    "matches",
+    "teams",
+  ] as const)
+    set(
+      "rosales-" + key,
+      JSON.stringify(key === "size" ? (s.size ?? 5) : s[key]),
+    );
 }

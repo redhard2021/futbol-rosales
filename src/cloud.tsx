@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { Copy, LogOut, ShieldCheck, X, Smartphone, Users } from "lucide-react";
-import { read, type State } from "./model";
+import { read, persist, type State } from "./model";
 import { loginId } from "../identity.js";
 const url = import.meta.env.VITE_PUBLIC_SUPABASE_URL;
 const key = import.meta.env.VITE_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -147,8 +147,7 @@ export function useClub({ user, team }: Club) {
     if (local.error) return false;
     if (db) return put(device, next);
     try {
-      for (const k of ["players", "selected", "matches", "teams"] as const)
-        localStorage.setItem("rosales-" + k, JSON.stringify(next[k]));
+      persist(next, (key, value) => localStorage.setItem(key, value));
       return true;
     } catch {
       return false;

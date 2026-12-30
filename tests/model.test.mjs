@@ -104,3 +104,48 @@ test("Persistencia, formato anterior, datos corruptos y almacenamiento bloqueado
     }).error,
   );
 });
+
+test("Cada formato equilibra, persiste y conserva el historial anterior", async () => {
+  const { changeSize, formats } = await import("../src/model.ts");
+  const players = Array.from({ length: 22 }, (_, i) => ({
+    id: String(i + 1),
+    name: "P" + i,
+    rating: 1 + ((i * 7) % 10),
+  }));
+  let state = { ...s, players };
+  for (const size of formats) {
+    const ids = players.slice(0, size * 2).map((p) => p.id);
+    state = update(changeSize(state, size), players, ids);
+    const ps = called(state);
+    const [a, b] = balanced(ps);
+    assert.equal(a.length, size);
+    assert.equal(b.length, size);
+    assert.equal(new Set([...a, ...b]).size, 2 * size);
+    const sums = Array.from({ length: size + 1 }, () => new Set());
+    sums[0].add(0);
+    for (const p of ps)
+      for (let i = size; i > 0; i--)
+        for (const n of sums[i - 1]) sums[i].add(n + p.rating);
+    const best = Math.min(
+      ...Array.from(sums[size], (v) => Math.abs(total(ps) - 2 * v)),
+    );
+    assert.ok(Math.abs(total(a) - total(b)) <= best + 2);
+    const again = balanced(ps, [a, b]);
+    assert(!again.some((t) => t.every((p) => a.includes(p))));
+    state = { ...state, teams: [a, b] };
+    const store = new Map();
+    persist(state, (k, v) => store.set(k, v));
+    const saved = read((k) => store.get(k) ?? null);
+    assert.equal(saved.error, false);
+    assert.deepEqual(saved.state, state);
+    state = result(saved.state, "2", "1", String(size), "2026-12-31");
+  }
+  assert.deepEqual(
+    state.matches.map((m) => m.a.length),
+    [11, 8, 7, 5],
+  );
+  const smaller = changeSize({ ...state, teams: balanced(players) }, 5);
+  assert.equal(smaller.selected.length, 10);
+  assert.equal(smaller.teams, null);
+  assert.equal(smaller.matches.length, 4);
+});
