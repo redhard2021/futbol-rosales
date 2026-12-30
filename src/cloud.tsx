@@ -1,20 +1,35 @@
-import { useState, useEffect, useRef } from "react";
-import { createClient, type Session } from "@supabase/supabase-js";
-import { read, persist, type State } from "./model";
-import { LogIn, LogOut, ShieldCheck, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createClient } from "@supabase/supabase-js";
+import { Copy, LogOut, ShieldCheck, X, Smartphone, Users } from "lucide-react";
+import { read, type State } from "./model";
+import { loginId } from "../identity.js";
 const url = import.meta.env.VITE_PUBLIC_SUPABASE_URL;
 const key = import.meta.env.VITE_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 const db = url && key ? createClient(url, key) : null;
-export const shared = !!db;
-type Row = { privileged?: boolean; revision: number; payload: State };
+type Team = { club: number; admin: boolean; code: string | null };
+export type Club = { user: string; team: Team | null };
+type Row = { revision: number; payload: State };
 const empty: State = { players: [], selected: [], teams: null, matches: [] };
-const cache = "rosales-cloud-v1";
-function safeCopy(row: Row): Row {
-  return JSON.parse(
-    JSON.stringify(row, (key, v) =>
-      key === "rating" || key === "privileged" ? undefined : v,
-    ),
-  );
+const device = "rosales-device-v2";
+function get<T>(key: string): T | null {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null");
+  } catch {
+    return null;
+  }
+}
+function put(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+function readDevice() {
+  if (!db) return read((k) => localStorage.getItem(k));
+  const data = get<State>(device) ?? empty;
+  return read((k) => JSON.stringify(data[k.slice(8) as keyof State]));
 }
 export async function guestDraw(ids: string[], previous: string[]) {
   const result = await db!.rpc("rosales_draw", { ids, previous_ids: previous });
@@ -24,84 +39,147 @@ export async function guestDraw(ids: string[], previous: string[]) {
     );
   return result.data as [string[], string[]];
 }
-function cached(): Row {
-  try {
-    const data = JSON.parse(localStorage.getItem(cache) || "null");
-    if (data?.payload?.players) {
-      const safe = safeCopy(data);
-      localStorage.setItem(cache, JSON.stringify(safe));
-      return safe;
-    }
-  } catch {}
-  return { revision: 0, payload: empty };
+function teamKey(user: string) {
+  return "rosales-team-" + user;
 }
-export function useClub() {
-  const [legacy] = useState(() => read((k) => localStorage.getItem(k)));
-  const [row, replace] = useState<Row>(() =>
-    db ? cached() : { revision: 0, payload: legacy.state },
+function dataKey(user: string, club: number) {
+  return "rosales-snapshot-" + user + "-" + club;
+}
+export function SessionGate({
+  children,
+}: {
+  children: (club: Club) => ReactNode;
+}) {
+  const [user, identify] = useState<string | null>(db ? null : "");
+  const [resolved, resolve] = useState<Club | null>(null);
+  const [failed, fail] = useState(false);
+  const [retry, refresh] = useState(0);
+  useEffect(() => {
+    if (!db) return;
+    const {
+      data: { subscription },
+    } = db.auth.onAuthStateChange((_, session) =>
+      identify(session?.user.id ?? ""),
+    );
+    return () => subscription.unsubscribe();
+  }, []);
+  useEffect(() => {
+    if (!user || !db) {
+      resolve(null);
+      fail(false);
+      return;
+    }
+    let live = true;
+    const client = db;
+    const load = async () => {
+      const { data, error } = await client.rpc("my_rosales_team").maybeSingle();
+      if (!live) return;
+      const team = error ? get<Team>(teamKey(user)) : (data as Team | null);
+      if (!team) {
+        fail(true);
+        return;
+      }
+      if (!error) put(teamKey(user), team);
+      resolve({ user, team });
+    };
+    fail(false);
+    void load();
+    return () => {
+      live = false;
+    };
+  }, [user, retry]);
+  if (user === "") return children({ user: "", team: null });
+  if (user && resolved?.user === user) return children(resolved);
+  return (
+    <div className="shell">
+      <header />
+      <main>
+        <section>
+          {failed ? (
+            <>
+              <p>No pudimos cargar tu equipo. Revisá la conexión.</p>
+              <button className="primary" onClick={() => refresh((n) => n + 1)}>
+                Reintentar
+              </button>
+              <button onClick={() => db?.auth.signOut({ scope: "local" })}>
+                Salir
+              </button>
+            </>
+          ) : (
+            <p>Abriendo Fútbol Rosales…</p>
+          )}
+        </section>
+      </main>
+    </div>
   );
-  const [warning, warn] = useState(!db && legacy.error);
-  const [session, auth] = useState<Session | null>(null);
+}
+export function useClub({ user, team }: Club) {
+  const [local] = useState(() => readDevice());
+  const cloud = !!team;
+  const cache = team ? dataKey(user, team.club) : device;
+  const [row, replace] = useState<Row>(() =>
+    team
+      ? (get<Row>(cache) ?? { revision: 0, payload: empty })
+      : { revision: 0, payload: local.state },
+  );
+  const [warning, warn] = useState(!cloud && local.error);
   const [online, connect] = useState(false);
   const [busy, wait] = useState(false);
   const [problem, report] = useState("");
   const saving = useRef(false);
   const latest = useRef(row.revision);
-  const admin = session?.user.app_metadata.rosales === "admin";
-  const table = admin ? "rosales" : "rosales_guest";
-  const editable = !db || !!(online && admin && row.revision && row.privileged);
-  const visible = db && !editable && row.privileged ? safeCopy(row) : row;
+  const table = team?.admin ? "rosales" : "rosales_guest";
+  const editable = !team || !!(team.admin && online && row.revision);
   function accept(data: Row) {
     if (data.revision < latest.current) return;
     latest.current = data.revision;
-    replace({ ...data, privileged: admin });
+    replace(data);
     connect(true);
+    // Never persist private ratings in shared-mode caches.
+    const sanitized = JSON.parse(
+      JSON.stringify(data, (key, v) => (key === "rating" ? undefined : v)),
+    );
+    warn(
+      !put(cache, { revision: sanitized.revision, payload: sanitized.payload }),
+    );
+  }
+  function saveLocal(next: State) {
+    if (local.error) return false;
+    if (db) return put(device, next);
     try {
-      localStorage.setItem(cache, JSON.stringify(safeCopy(data)));
-      warn(false);
+      for (const k of ["players", "selected", "matches", "teams"] as const)
+        localStorage.setItem("rosales-" + k, JSON.stringify(next[k]));
+      return true;
     } catch {
-      warn(true);
+      return false;
     }
   }
   useEffect(() => {
-    if (!db) {
-      if (!legacy.error)
-        try {
-          persist(row.payload, (k, v) => localStorage.setItem(k, v));
-        } catch {
-          warn(true);
-        }
+    if (!team || !db) {
+      if (!db) warn(!saveLocal(local.state));
       return;
     }
-    const client = db;
-
-    const {
-      data: { subscription },
-    } = client.auth.onAuthStateChange((_, session) => auth(session));
-    return () => subscription.unsubscribe();
-  }, [legacy]);
-  useEffect(() => {
-    if (!db) return;
-    const client = db;
+    const client = db,
+      id = team.club;
     let live = true;
     async function refresh() {
       if (document.hidden) return;
       const { data, error } = await client
         .from(table)
         .select()
-        .eq("id", 1)
+        .eq("id", id)
         .single();
       if (!live) return;
       if (error || !data) connect(false);
       else accept(data as Row);
     }
     const channel = client
-      .channel("partido-" + table)
+      .channel("partido-" + table + "-" + id)
       .on(
         "postgres_changes",
-        { event: "UPDATE", schema: "public", table },
+        { event: "UPDATE", schema: "public", table, filter: "id=eq." + id },
         (ev) => {
-          if (live) accept(ev.new as Row);
+          if (live && ev.new.id === id) accept(ev.new as Row);
         },
       )
       .subscribe((status) => {
@@ -115,23 +193,17 @@ export function useClub() {
     void refresh();
     return () => {
       live = false;
-
       void client.removeChannel(channel);
       clearInterval(timer);
       window.removeEventListener("offline", offline);
       window.removeEventListener("online", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [table]);
+  }, [team?.club, table]);
   async function set(next: State) {
-    if (!db) {
+    if (!team || !db) {
       replace({ revision: 0, payload: next });
-      if (!legacy.error)
-        try {
-          persist(next, (k, v) => localStorage.setItem(k, v));
-        } catch {
-          warn(true);
-        }
+      warn(!saveLocal(next));
       return true;
     }
     if (!editable || saving.current) return false;
@@ -142,13 +214,17 @@ export function useClub() {
       const { data, error } = await db
         .from("rosales")
         .update({ payload: next })
-        .eq("id", 1)
+        .eq("id", team.club)
         .eq("revision", row.revision)
         .select()
         .maybeSingle();
       if (error) throw error;
       if (!data) {
-        const latest = await db.from("rosales").select().eq("id", 1).single();
+        const latest = await db
+          .from("rosales")
+          .select()
+          .eq("id", team.club)
+          .single();
         if (latest.data) accept(latest.data as Row);
         report(
           "No se guardó. Revisá la versión actual y tus permisos antes de reintentar.",
@@ -167,19 +243,18 @@ export function useClub() {
       wait(false);
     }
   }
-  let canImport = false;
-  try {
-    canImport = !!(
-      db &&
-      editable &&
-      row.revision === 1 &&
-      !legacy.error &&
-      localStorage.getItem("rosales-players")
-    );
-  } catch {}
+  const canImport =
+    team &&
+    editable &&
+    row.revision === 1 &&
+    !local.error &&
+    !row.payload.players.length &&
+    !row.payload.matches.length &&
+    (local.state.players.length || local.state.matches.length);
   return {
-    s: visible.payload,
-    guest: !!db && !admin,
+    s: row.payload,
+    shared: cloud,
+    guest: !!team && !team.admin,
     online,
     set,
     warning,
@@ -189,19 +264,21 @@ export function useClub() {
     revision: row.revision,
     account: db && (
       <Access
-        admin={admin}
-        online={online}
-        loaded={!!row.revision}
+        team={team}
         busy={busy}
+        online={online}
+        user={user}
         importLocal={
           canImport
             ? () => {
                 if (
                   confirm(
-                    "¿Publicar los datos de este dispositivo para todos los invitados? Se reemplazará el plantel inicial y se compartirán nombres, puntajes y resultados.",
+                    "¿Copiar el plantel, sorteo e historial de este dispositivo al equipo " +
+                      team.code +
+                      "? La copia local se conserva.",
                   )
                 )
-                  void set(legacy.state);
+                  void set(local.state);
               }
             : undefined
         }
@@ -209,94 +286,160 @@ export function useClub() {
     ),
   };
 }
-function loginEmail(value: string) {
-  const text = value.trim().toLowerCase();
-  return text.includes("@") ? text : text + "@usuarios.rosales.invalid";
-}
 function Access({
-  admin,
-  online,
-  loaded,
+  team,
+  user,
   busy,
+  online,
   importLocal,
 }: {
-  admin: boolean;
-  online: boolean;
-  loaded: boolean;
+  team: Team | null;
+  user: string;
   busy: boolean;
+  online: boolean;
   importLocal?: () => void;
 }) {
-  const [login, show] = useState(false);
+  const [mode, show] = useState<"login" | "register" | null>(null);
   const [message, feedback] = useState("");
   const [sending, send] = useState(false);
-  return (
-    <>
-      <div className="access">
+  const [code, change] = useState("");
+  const [copied, copy] = useState(false);
+  const register = mode === "register";
+  function switchTo(next: typeof mode) {
+    show(next);
+    feedback("");
+    change("");
+  }
+  if (team)
+    return (
+      <div className="access team-access">
         <span>
           <ShieldCheck size={16} />
-          {admin ? "Administrador" : "Invitado"} ·{" "}
-          {busy
-            ? "Guardando…"
-            : online
-              ? "En línea"
-              : loaded
-                ? "Copia local"
-                : "Conectando…"}
+          {team.admin ? "Admin" : "Miembro"}
+          {busy ? " · Guardando…" : !online ? " · Sin conexión" : ""}
         </span>
-        {importLocal && (
+        {team.code && (
           <button
-            disabled={busy}
-            onClick={importLocal}
-            title="Importar datos de este dispositivo"
+            aria-label="Copiar ID de equipo"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(team.code!);
+                copy(true);
+                setTimeout(() => copy(false), 2000);
+              } catch {
+                window.prompt("ID de equipo", team.code!);
+              }
+            }}
           >
+            <Copy size={14} />
+            {copied ? "Copiado" : "ID " + team.code}
+          </button>
+        )}
+        {importLocal && (
+          <button disabled={busy} onClick={importLocal}>
             Importar
           </button>
         )}
         <button
+          disabled={busy}
           onClick={async () => {
-            if (admin) {
-              await db!.auth.signOut({ scope: "local" });
-            } else {
-              feedback("");
-              show(true);
+            const { error } = await db!.auth.signOut({ scope: "local" });
+            if (error) {
+              alert("No se pudo cerrar la sesión. Revisá la conexión.");
+              return;
             }
+            try {
+              localStorage.removeItem(teamKey(user));
+              localStorage.removeItem(dataKey(user, team.club));
+            } catch {}
           }}
         >
-          {admin ? <LogOut size={16} /> : <LogIn size={16} />}
-          {admin ? "Salir" : "Administrar"}
+          <LogOut size={15} />
+          Salir
         </button>
       </div>
-      {login && (
+    );
+  return (
+    <>
+      <div className="access local-access">
+        <span>
+          <Smartphone size={16} />
+          Modo local
+        </span>
+        <button onClick={() => switchTo("login")}>Ingresar</button>
+        <button className="outline" onClick={() => switchTo("register")}>
+          Registrarme
+        </button>
+      </div>
+      {mode && (
         <dialog
+          className="auth"
           ref={(el) => {
             if (el && !el.open) el.showModal();
           }}
-          onCancel={() => show(false)}
+          onCancel={(e) => {
+            if (sending) e.preventDefault();
+            else switchTo(null);
+          }}
         >
           <form
             onSubmit={async (e) => {
               e.preventDefault();
               const form = new FormData(e.currentTarget);
+              const identifier = String(form.get("email")).trim().toLowerCase();
+              const password = String(form.get("password"));
+              const email = await loginId(identifier);
               send(true);
-              const { data, error } = await db!.auth.signInWithPassword({
-                email: loginEmail(String(form.get("email"))),
-                password: String(form.get("password")),
-              });
-              send(false);
-              if (error || data.user?.app_metadata.rosales !== "admin") {
-                feedback("No se pudo validar el acceso de administrador.");
-                if (data.session) await db!.auth.signOut({ scope: "local" });
-                return;
+              feedback("");
+              try {
+                if (register) {
+                  const res = await fetch("/api/register", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ identifier, password, code }),
+                  });
+                  if (!res.ok) {
+                    feedback(
+                      (await res.json()).error || "No pudimos crear tu cuenta.",
+                    );
+                    return;
+                  }
+                }
+                let { error } = await db!.auth.signInWithPassword({
+                  email,
+                  password,
+                });
+                if (
+                  error &&
+                  identifier.includes("@") &&
+                  !identifier.endsWith(".invalid") &&
+                  !register
+                )
+                  ({ error } = await db!.auth.signInWithPassword({
+                    email: identifier,
+                    password,
+                  }));
+                if (error)
+                  feedback(
+                    register
+                      ? "Cuenta creada. Probá ingresar con tus datos."
+                      : "Revisá el usuario o correo y la contraseña.",
+                  );
+              } catch {
+                feedback("Revisá tu conexión y volvé a intentar.");
+              } finally {
+                send(false);
               }
-              show(false);
             }}
           >
             <div className="row">
-              <h2>Administración</h2>
+              <Users />
+              <h2>{register ? "Crear cuenta" : "Ingresar"}</h2>
               <button
                 type="button"
+                disabled={sending}
                 aria-label="Cerrar"
-                onClick={() => show(false)}
+                onClick={() => switchTo(null)}
               >
                 <X />
               </button>
@@ -304,6 +447,7 @@ function Access({
             <input
               required
               type="text"
+              disabled={sending}
               autoCapitalize="none"
               spellCheck={false}
               name="email"
@@ -313,13 +457,59 @@ function Access({
             <input
               required
               type="password"
+              disabled={sending}
               name="password"
-              autoComplete="current-password"
-              placeholder="Contraseña"
+              minLength={register ? 8 : 1}
+              autoComplete={register ? "new-password" : "current-password"}
+              placeholder={
+                register ? "Contraseña · mínimo 8 caracteres" : "Contraseña"
+              }
             />
+            {register && (
+              <>
+                <label>
+                  ID de equipo <small>Opcional</small>
+                  <input
+                    name="code"
+                    autoComplete="off"
+                    disabled={sending}
+                    placeholder="4 letras"
+                    pattern="[A-Z]{4}"
+                    maxLength={4}
+                    value={code}
+                    onChange={(e) =>
+                      change(e.target.value.trim().toUpperCase())
+                    }
+                  />
+                </label>
+                <p>
+                  {code
+                    ? "Vas a entrar como miembro del equipo."
+                    : "Dejalo vacío para crear un equipo nuevo como administrador."}
+                </p>
+                <small>
+                  El correo solo sirve como usuario. No se envían mensajes de
+                  recuperación.
+                </small>
+              </>
+            )}
             {message && <p role="alert">{message}</p>}
             <button className="primary" disabled={sending}>
-              {sending ? "Validando…" : "Ingresar"}
+              {sending
+                ? "Un momento…"
+                : register
+                  ? code
+                    ? "Unirme al equipo"
+                    : "Crear equipo"
+                  : "Ingresar"}
+            </button>
+            <button
+              className="switch"
+              type="button"
+              disabled={sending}
+              onClick={() => switchTo(register ? "login" : "register")}
+            >
+              {register ? "Ya tengo cuenta" : "Crear una cuenta"}
             </button>
           </form>
         </dialog>

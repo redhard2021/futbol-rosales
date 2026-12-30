@@ -33,7 +33,7 @@ import {
 } from "./model";
 import "./style.css";
 import { watchUpdates } from "./updates";
-import { guestDraw, shared, useClub } from "./cloud";
+import { guestDraw, SessionGate, type Club, useClub } from "./cloud";
 
 const tabs = [
   ["Sorteo", Shuffle],
@@ -218,7 +218,7 @@ function usePage<T>(list: T[], reserve: number, height: number) {
     ),
   };
 }
-function App() {
+function App({ club }: { club: Club }) {
   const {
     s,
     set,
@@ -229,8 +229,9 @@ function App() {
     account,
     revision,
     guest,
+    shared,
     online,
-  } = useClub();
+  } = useClub(club);
   const { players, matches } = s;
   const [personal, draft] = useState<{
     ids: string[];
@@ -415,7 +416,24 @@ function App() {
                 </button>
               </div>
             </section>
-            {editable || guest ? (
+            {!players.length && editable ? (
+              <section className="start">
+                <Users size={32} />
+                <h2>{shared ? "Armá tu equipo" : "Jugá sin cuenta"}</h2>
+                <p>
+                  {shared
+                    ? "Sumá jugadores y compartí el ID de arriba con tus amigos."
+                    : "Agregá jugadores para armar equipos en este dispositivo. Si ya tenés un equipo, ingresá o registrate con su ID."}
+                </p>
+                <button
+                  className="primary"
+                  onClick={() => navigate("Jugadores")}
+                >
+                  <Plus size={18} />
+                  Cargar jugadores
+                </button>
+              </section>
+            ) : editable || guest ? (
               <button
                 className="primary draw"
                 disabled={busy || selected.length !== 10}
@@ -750,7 +768,9 @@ function App() {
 }
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <App />
+    <SessionGate>
+      {(club) => <App key={club.user || "device"} club={club} />}
+    </SessionGate>
   </React.StrictMode>,
 );
 if (import.meta.env.PROD && "serviceWorker" in navigator)

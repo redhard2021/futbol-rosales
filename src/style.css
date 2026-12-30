@@ -778,3 +778,69 @@ footer button {
     font-size: 11px;
   }
 }
+.start {
+  text-align: center;
+  padding: 22px 18px;
+}
+.start > svg {
+  color: var(--lime);
+  margin-bottom: 6px;
+}
+.start p {
+  max-width: 35ch;
+  margin: 10px auto 16px;
+}
+.local-access button.outline {
+  min-height: 33px;
+  padding: 5px 12px;
+}
+.local-access span {
+  margin-right: auto;
+}
+.local-access {
+  gap: 14px;
+}
+.team-access button {
+  gap: 4px;
+}
+.auth label {
+  font-size: 14px;
+  font-weight: 650;
+}
+.auth label input {
+  letter-spacing: 0.22em;
+  margin-top: 6px;
+  margin-bottom: 0;
+}
+.auth small {
+  color: #aac4c6;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.auth .primary {
+  margin-top: 14px;
+}
+.auth .switch {
+  color: var(--lime);
+  width: 100%;
+  font-size: 14px;
+}
+@media (max-width: 365px) {
+  .local-access {
+    gap: 6px;
+  }
+  .team-access button {
+    font-size: 11px;
+  }
+  .start {
+    padding: 12px;
+  }
+}
+@media (max-height: 600px) {
+  .start > svg {
+    display: none;
+  }
+  .start {
+    padding: 10px;
+  }
+}
