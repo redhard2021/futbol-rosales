@@ -76,11 +76,11 @@ grant execute on function public.rosales_signup_check(text,text,text) to service
 
 -- Membership is created in the same transaction as the Auth account.
 -- Only the trusted Auth admin API can populate raw_app_meta_data.
-create function public.rosales_on_signup() returns trigger
+create or replace function public.rosales_on_signup() returns trigger
 language plpgsql security definer set search_path='' as $$
 declare invitation text:=new.raw_app_meta_data->>'rosales_invite'; target integer;
 begin
- if invitation is null then return new; end if;
+ if invitation is null or exists(select 1 from public.rosales_members where account=new.id) then return new; end if;
  if invitation='' then
   insert into public.rosales(payload) values('{"players":[],"selected":[],"teams":null,"matches":[]}'::jsonb) returning id into target;
   perform public.rosales_allocate(target);
@@ -91,7 +91,7 @@ begin
  return new;
 end $$;
 revoke execute on function public.rosales_on_signup() from public,anon,authenticated;
-create trigger rosales_signup after insert on auth.users for each row execute function public.rosales_on_signup();
+create trigger rosales_signup after insert or update of raw_app_meta_data on auth.users for each row execute function public.rosales_on_signup();
 
 
 create or replace function public.rosales_draw(ids text[], previous_ids text[] default '{}') returns jsonb

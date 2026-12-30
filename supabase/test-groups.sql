@@ -1,7 +1,10 @@
 -- Integration tests as database owner. Every test row is rolled back.
 begin;
 create temporary table test_accounts as select gen_random_uuid() founder,gen_random_uuid() member,gen_random_uuid() other;
-insert into auth.users(id,raw_app_meta_data) select founder,'{"rosales_invite":""}' from test_accounts;
+-- Auth may add trusted metadata after inserting the user.
+insert into auth.users(id,raw_app_meta_data) select founder,'{}' from test_accounts;
+update auth.users set raw_app_meta_data='{"rosales_invite":""}' where id=(select founder from test_accounts);
+update auth.users set raw_app_meta_data=raw_app_meta_data where id=(select founder from test_accounts);
 insert into auth.users(id,raw_app_meta_data) select other,'{"rosales_invite":""}' from test_accounts;
 insert into auth.users(id,raw_app_meta_data)
  select a.member,jsonb_build_object('rosales_invite',c.code)

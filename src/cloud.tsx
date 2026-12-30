@@ -267,6 +267,7 @@ export function useClub({ user, team }: Club) {
         team={team}
         busy={busy}
         online={online}
+        loaded={!!row.revision}
         user={user}
         importLocal={
           canImport
@@ -291,12 +292,14 @@ function Access({
   user,
   busy,
   online,
+  loaded,
   importLocal,
 }: {
   team: Team | null;
   user: string;
   busy: boolean;
   online: boolean;
+  loaded: boolean;
   importLocal?: () => void;
 }) {
   const [mode, show] = useState<"login" | "register" | null>(null);
@@ -316,7 +319,13 @@ function Access({
         <span>
           <ShieldCheck size={16} />
           {team.admin ? "Admin" : "Miembro"}
-          {busy ? " · Guardando…" : !online ? " · Sin conexión" : ""}
+          {busy
+            ? " · Guardando…"
+            : !online
+              ? loaded
+                ? " · Sin conexión"
+                : " · Cargando…"
+              : ""}
         </span>
         {team.code && (
           <button
@@ -388,10 +397,11 @@ function Access({
               const form = new FormData(e.currentTarget);
               const identifier = String(form.get("email")).trim().toLowerCase();
               const password = String(form.get("password"));
-              const email = await loginId(identifier);
+
               send(true);
               feedback("");
               try {
+                const email = await loginId(identifier);
                 if (register) {
                   const res = await fetch("/api/register", {
                     method: "POST",
