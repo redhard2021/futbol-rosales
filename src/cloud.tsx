@@ -29,7 +29,12 @@ function put(key: string, value: unknown) {
 function readDevice() {
   if (!db) return read((k) => localStorage.getItem(k));
   const data = get<State>(device) ?? empty;
-  return read((k) => JSON.stringify(data[k.slice(8) as keyof State]));
+  // Like localStorage.getItem, report missing fields as null. Older
+  // snapshots have no size and should use the default 5v5 format.
+  return read((key) => {
+    const field = key.slice("rosales-".length) as keyof State;
+    return JSON.stringify(data[field]) ?? null;
+  });
 }
 export async function guestDraw(ids: string[], previous: string[]) {
   const result = await db!.rpc("rosales_draw", { ids, previous_ids: previous });
